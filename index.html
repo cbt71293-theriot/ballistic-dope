@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ballistic DOPE — Data Logging & Ballistic Formulas</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<div id="boot-error" class="hidden card danger"><h2>Something failed while starting</h2><p id="boot-error-msg"></p><p>Boot stage reached: <span id="boot-stage"></span>. No data was changed. Reload the app; if it keeps happening, export your logs from a working copy and note the stage above.</p></div>
+
+<div id="update-banner" class="hidden banner"><strong>Update available</strong><div id="update-changelog"></div><button onclick="dismissUpdate()">Dismiss</button></div>
+
+<section id="auth-view" class="card">
+  <h1>🎯 Ballistic DOPE</h1><p class="muted">Ballistic data logging (DOPE book) and ballistic formulas for hunting and long-range competition shooting.</p>
+  <h2>Sign in</h2>
+  <label>Username <input id="auth-user" autocomplete="username"></label>
+  <label>Password <input id="auth-pass" type="password" autocomplete="current-password"></label>
+  <div class="row"><button onclick="login()">Sign in</button><button class="secondary" onclick="register()">Create account</button></div>
+  <p id="auth-msg" class="muted"></p>
+  <p class="muted small">Local demo auth: passwords are hashed (SHA-256) and stored only on this device. Production server auth is the next pass — see README. Sign in as <b>admin</b> (account created on first use) for the back-end admin view only.</p>
+</section>
+
+<main id="app-view" class="hidden">
+  <header class="row spread"><h1>🎯 Ballistic DOPE <span class="muted small">v<span id="app-version"></span></span></h1>
+  <div><span id="who"></span> <button class="secondary" onclick="logout()">Sign out</button></div></header>
+
+  <nav id="tabs" class="row wrap"></nav>
+  <div id="admin-banner" class="hidden banner">Admin view — back end only: users, system log, audit trail, password resets. No shooter data is shown here by design.</div>
+
+  <section data-tab="Zero Calculator" class="tabpage">
+    <h2>Short-Range Zero Calculator (headline)</h2>
+    <p><b>What it does, in plain English:</b> you can only shoot at a short distance (say 10 yards), but you want the rifle truly zeroed far away (say 100 yards). Because the scope sits above the bore, the bullet starts below your line of sight and is still climbing at 10 yards — so a rifle zeroed at 100 yards does <i>not</i> print on the crosshair at 10 yards, it prints <b>low</b>. This calculator tells you exactly how low your group <i>should</i> sit at the short distance, and — once you shoot — exactly how many clicks, and which direction, to dial.</p>
+    <div class="grid">
+      <label>Sight height over bore (in) <input id="z-sight" type="number" step="0.01" value="1.5"></label>
+      <label>Short distance you'll shoot (yd) <input id="z-short" type="number" value="10"></label>
+      <label>True zero distance you want (yd) <input id="z-zero" type="number" value="100"></label>
+      <label>Muzzle velocity (fps) <input id="z-mv" type="number" value="2700"></label>
+      <label>Ballistic coefficient, BC (G1) <input id="z-bc" type="number" step="0.001" value="0.475"></label>
+      <label>Scope click value <select id="z-click"><option>1/4 MOA</option><option>1/8 MOA</option><option>1/2 MOA</option><option>0.1 MIL</option><option>1/4 MIL</option></select></label>
+      <label>Measured group — vertical (in, + = above aim, − = below) <input id="z-measv" type="number" step="0.01" value="-2.12"></label>
+      <label>Measured group — horizontal (in, + = right of aim, − = left) <input id="z-meash" type="number" step="0.01" value="0.5"></label>
+    </div>
+    <button onclick="runZero()">Calculate</button>
+    <div id="z-out" class="card"></div>
+    <div class="card"><h3>Detail standard — terms, formula, tracking</h3>
+    <p><b>Sight height:</b> distance from the center of the bore to the center of the scope, in inches. <b>BC:</b> how well the bullet keeps its speed — higher BC = less drag. <b>Formula (actual math):</b> the app numerically integrates the bullet's flight (gravity −32.174 ft/s² plus G1 drag from BC), solving for the launch angle θ where bullet height = line of sight at the zero distance, then reads the bullet height at the short distance. Correction clicks = (measured − desired) ÷ inches-per-click at the short distance, dialed <i>opposite</i> the error. <b>Worked example:</b> the defaults above are the shipped example — 1.5 in sight height, 10 yd short, 100 yd zero, 2700 fps, BC 0.475 — press Calculate to see the model's own numbers and every step. <b>How to track it:</b> save the result as a Stored Zero for the rifle+load, and log the confirming group in Sessions.</p></div>
+  </section>
+
+  <section data-tab="Trajectory" class="tabpage hidden">
+    <h2>Trajectory, Wind Drift, Retained Velocity & Energy</h2>
+    <div class="grid">
+      <label>Muzzle velocity (fps) <input id="t-mv" type="number" value="2700"></label>
+      <label>BC (G1) <input id="t-bc" type="number" step="0.001" value="0.475"></label>
+      <label>Bullet weight (gr) <input id="t-gr" type="number" value="150"></label>
+      <label>Sight height (in) <input id="t-sight" type="number" step="0.01" value="1.5"></label>
+      <label>Zero distance (yd) <input id="t-zero" type="number" value="100"></label>
+      <label>Wind speed (mph) <input id="t-wind" type="number" value="10"></label>
+      <label>Wind angle (deg, 90 = full crosswind) <input id="t-windang" type="number" value="90"></label>
+      <label>Out to (yd) <input id="t-max" type="number" value="1000"></label>
+      <label>Step (yd) <select id="t-step"><option>25</option><option selected>50</option><option>100</option></select></label>
+    </div>
+    <button onclick="runTraj()">Build table</button>
+    <div id="t-out"></div>
+    <p class="muted"><b>Definitions:</b> <i>Path</i> = bullet height vs line of sight (+ high / − low). <i>Wind drift</i> uses the lag-time rule: drift = crosswind speed × (actual flight time − flight time with no drag). <i>Dial</i> = correction to be on at that distance. <b>Track it:</b> copy a row into a Session log when you confirm it on the range — confirmed rows are your real DOPE.</p>
+  </section>
+
+  <section data-tab="Conversions" class="tabpage hidden">
+    <h2>MOA ↔ MIL, Click-Value Math</h2>
+    <div class="grid">
+      <label>Value <input id="c-val" type="number" step="0.01" value="1"></label>
+      <label>From <select id="c-from"><option>MOA</option><option>MIL</option></select></label>
+      <label>Distance (yd) <input id="c-dist" type="number" value="100"></label>
+      <label>Click value <select id="c-click"><option>1/4 MOA</option><option>1/8 MOA</option><option>1/2 MOA</option><option>0.1 MIL</option><option>1/4 MIL</option></select></label>
+    </div>
+    <button onclick="runConv()">Convert</button><div id="c-out" class="card"></div>
+    <p class="muted"><b>Formulas:</b> 1 MOA = 1.0472 in at 100 yd and scales with distance (inches = tan(MOA ÷ 60°) × distance). 1 MIL = 3.6 in at 100 yd; 1 MIL = 3.43775 MOA. Inches per click = the click's angle turned into inches at your distance. <b>Worked example:</b> 1/4 MOA at 100 yd = 0.2618 in per click; at 10 yd that same click is only 0.0262 in — which is why short-range corrections take so many clicks. <b>Track it:</b> write your scope's click value into its Rifle profile so every calculator uses the right one.</p>
+  </section>
+
+  <section data-tab="Energy" class="tabpage hidden">
+    <h2>Energy Calculator</h2>
+    <div class="grid"><label>Bullet weight (grains) <input id="e-gr" type="number" value="150"></label>
+    <label>Velocity (fps) <input id="e-fps" type="number" value="2700"></label></div>
+    <button onclick="runEnergy()">Calculate</button><div id="e-out" class="card"></div>
+    <p class="muted"><b>Formula:</b> Energy (ft-lb) = weight (gr) × velocity² ÷ 450,240. <b>Worked example:</b> 150 × 2700² ÷ 450,240 = 2,429 ft-lb. <b>Track it:</b> the Trajectory tab shows retained energy at every distance for your load.</p>
+  </section>
+
+  <section data-tab="Profiles" class="tabpage hidden">
+    <h2>Rifle Profiles</h2>
+    <div class="grid"><label>Name <input id="r-name"></label><label>Caliber <input id="r-cal"></label><label>Barrel <input id="r-barrel"></label><label>Scope <input id="r-scope"></label><label>Scope click <select id="r-click"><option>1/4 MOA</option><option>1/8 MOA</option><option>1/2 MOA</option><option>0.1 MIL</option><option>1/4 MIL</option></select></label><label>Sight height over bore (in) <input id="r-sight" type="number" step="0.01"></label></div>
+    <button onclick="addRifle()">Add rifle</button><div id="r-list"></div>
+    <h2>Load Profiles</h2>
+    <div class="grid"><label>Name <input id="l-name"></label><label>Bullet <input id="l-bullet"></label><label>Weight (gr) <input id="l-gr" type="number"></label><label>BC (G1) <input id="l-bc" type="number" step="0.001"></label><label>Muzzle velocity (fps) <input id="l-mv" type="number"></label><label>Powder / charge <input id="l-powder"></label></div>
+    <button onclick="addLoad()">Add load</button><div id="l-list"></div>
+  </section>
+
+  <section data-tab="Zeros" class="tabpage hidden">
+    <h2>Stored Zeros — pull up “my zero for this load” instantly</h2>
+    <div class="grid"><label>Rifle <input id="zero-rifle"></label><label>Load <input id="zero-load"></label><label>Zero distance (yd) <input id="zero-dist" type="number"></label><label>Confirmed at short distance — prints (in, − = low) <input id="zero-print" type="number" step="0.01"></label><label>At short distance (yd) <input id="zero-short" type="number"></label><label>Date confirmed <input id="zero-date" type="date"></label><label>Notes <input id="zero-notes"></label></div>
+    <button onclick="addZero()">Save zero</button><div id="zero-list"></div>
+  </section>
+
+  <section data-tab="Sessions" class="tabpage hidden">
+    <h2>Range Session Log (DOPE book)</h2>
+    <div class="grid"><label>Date <input id="s-date" type="date"></label><label>Rifle <input id="s-rifle"></label><label>Load <input id="s-load"></label><label>Distance (yd) <input id="s-dist" type="number"></label><label>Temp (°F) <input id="s-temp" type="number"></label><label>Wind (mph @ deg) <input id="s-wind"></label><label>Altitude / density altitude (ft) <input id="s-alt" type="number"></label><label>Shots / group size (in) <input id="s-group"></label><label>Observed impact vs aim (in) <input id="s-impact"></label><label>Corrections dialed <input id="s-corr"></label><label>Zero confirmed? <select id="s-conf"><option>no</option><option>yes</option></select></label><label>Notes <input id="s-notes"></label></div>
+    <button onclick="addSession()">Log session</button><div id="s-list"></div>
+  </section>
+
+  <section data-tab="Stretch" class="tabpage hidden">
+    <h2>Stretch — Spin Drift & Coriolis <span class="badge">APPROXIMATE / INFORMATIONAL</span></h2>
+    <p>These are second-order effects. The estimates below are <b>approximations, flagged as such</b>, and are not part of the core solver.</p>
+    <div class="grid"><label>Time of flight (sec, from Trajectory) <input id="sd-tof" type="number" step="0.01" value="1.0"></label><label>Stability factor SG <input id="sd-sg" type="number" step="0.1" value="1.5"></label><label>Twist <select id="sd-twist"><option value="right">Right-hand</option><option value="left">Left-hand</option></select></label></div>
+    <button onclick="runStretch()">Estimate</button><div id="sd-out" class="card"></div>
+    <p class="muted"><b>Spin drift formula (approx):</b> drift (in) ≈ 1.25 × (SG + 1.2) × time-of-flight^1.83, to the right for a right-hand twist. <b>Coriolis:</b> Earth's rotation deflects the bullet based on latitude and firing azimuth; the app gives an order-of-magnitude estimate in the API/MCP tools. At hunting distances both are usually smaller than your group size — track them only when your confirmed DOPE disagrees with the table at 800+ yd.</p>
+  </section>
+
+  <section data-tab="My Profile" class="tabpage hidden">
+    <h2>User Profile</h2>
+    <div class="grid"><label>Display name <input id="p-name"></label><label>Default units <select id="p-units"><option>MOA</option><option>MIL</option></select></label><label>Home range / notes <input id="p-notes"></label></div>
+    <button onclick="saveProfile()">Save profile</button>
+    <h3>Change password</h3>
+    <div class="grid"><label>New password <input id="p-pass" type="password"></label></div>
+    <button class="secondary" onclick="changePassword()">Change password</button>
+    <h3>API tokens (agent access — MCP + API)</h3>
+    <p class="muted small">Tokens act as you, scoped to exactly your data. Every agent action is written to the audit trail. Revoke any token here.</p>
+    <button onclick="createToken()">Create token</button><div id="token-list"></div>
+  </section>
+
+  <section data-tab="Logs" class="tabpage hidden">
+    <h2>System Log & Audit Trail</h2>
+    <div class="row"><button onclick="exportLogs()">Export logs (one tap, JSON)</button><button class="secondary" onclick="renderLogs()">Refresh</button></div>
+    <h3>System log (capped at 200)</h3><div id="syslog"></div>
+    <h3>Audit trail (who / what / when — field names only, never content)</h3><div id="auditlog"></div>
+    <div id="admin-panel" class="hidden"><h3>Admin — users</h3><div id="admin-users"></div></div>
+  </section>
+</main>
+<script src="ballistic-math.js"></script>
+<script src="app.js"></script>
+</body></html>
